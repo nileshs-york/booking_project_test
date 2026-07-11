@@ -1,21 +1,55 @@
-from flask import Flask, render_template, request
-import mysql.connector
+
+from flask import Flask, render_template, request, g
+
+DATABASE = "booking_system.db"
+
+def init_db():
+    db = sqlite3.connect(DATABASE)
+    db.execute("""
+    CREATE TABLE IF NOT EXISTS bookings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        image_path TEXT,
+        specification TEXT NOT NULL,
+        pant_name TEXT NOT NULL,
+        specification2 TEXT,
+        size TEXT,
+        delivery_date TEXT NOT NULL,
+        return_date TEXT NOT NULL
+    )
+    """)
+    db.commit()
+    db.close()
+
+import sqlite3
 import os
 import uuid
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
 
-# MYSQL CONNECTION
-db = mysql.connector.connect(
-    host="localhost",
-    user="root",
-    password="NCR@06022010",
-    database="booking_system"
-)
+init_db()
 
-cursor = db.cursor(buffered=True)
+# SQLITE CONNECTION
+from flask import g
 
+DATABASE="booking_system.db"
+
+def get_db():
+    if "db" not in g:
+        g.db=sqlite3.connect(DATABASE)
+        g.db.row_factory=sqlite3.Row
+    return g.db
+
+    db = get_db()
+    cursor = db.cursor()
+@app.teardown_appcontext
+def close_db(exception=None):
+    db=g.pop("db",None)
+    if db is not None:
+        db.close()
+
+    db = get_db()
+    cursor = db.cursor()
 # UPLOAD FOLDER
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -29,11 +63,15 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 def home():
     return render_template('index.html')
 
+    db = get_db()
+    cursor = db.cursor()
 
 # BOOK
 @app.route('/book', methods=['GET', 'POST'])
 def book():
 
+    db = get_db()
+    cursor = db.cursor()
     if request.method == 'POST':
 
         # FORM DATA
@@ -54,13 +92,13 @@ def book():
         cursor.execute(
             """
             SELECT * FROM bookings
-            WHERE pant_name = %s
+            WHERE pant_name = ?
             AND (
-                (%s BETWEEN delivery_date AND return_date)
+                (? BETWEEN delivery_date AND return_date)
                 OR
-                (%s BETWEEN delivery_date AND return_date)
+                (? BETWEEN delivery_date AND return_date)
                 OR
-                (delivery_date BETWEEN %s AND %s)
+                (delivery_date BETWEEN ? AND ?)
             )
             """,
             (
@@ -81,13 +119,13 @@ def book():
         cursor.execute(
             """
             SELECT * FROM bookings
-            WHERE specification = %s
+            WHERE specification = ?
             AND (
-                (%s BETWEEN delivery_date AND return_date)
+                (? BETWEEN delivery_date AND return_date)
                 OR
-                (%s BETWEEN delivery_date AND return_date)
+                (? BETWEEN delivery_date AND return_date)
                 OR
-                (delivery_date BETWEEN %s AND %s)
+                (delivery_date BETWEEN ? AND ?)
             )
             """,
             (
@@ -251,7 +289,7 @@ def book():
                 return_date
             )
 
-            VALUES (%s, %s, %s, %s, %s,%s,%s)
+            VALUES (?, ?, ?, ?, ?,?,?)
             """,
             (
                 db_image_path,
@@ -366,6 +404,8 @@ def book():
 @app.route('/search', methods=['GET', 'POST'])
 def search():
 
+    db = get_db()
+    cursor = db.cursor()
     result = None
     status = ""
 
@@ -377,17 +417,17 @@ def search():
 
         query = """
         SELECT * FROM bookings
-        WHERE %s BETWEEN delivery_date AND return_date
+        WHERE ? BETWEEN delivery_date AND return_date
         """
 
         values = [search_date]
 
         if specification:
-            query += " AND specification LIKE %s"
+            query += " AND specification LIKE ?"
             values.append("%" + specification + "%")
 
         if pant_name:
-            query += " AND pant_name LIKE %s"
+            query += " AND pant_name LIKE ?"
             values.append("%" + pant_name + "%")
 
         cursor.execute(query, tuple(values))
@@ -410,6 +450,8 @@ def search():
 @app.route('/delivery', methods=['GET', 'POST'])
 def delivery():
 
+    db = get_db()
+    cursor = db.cursor()
     result = None
 
     if request.method == 'POST':
@@ -419,7 +461,7 @@ def delivery():
         cursor.execute(
             """
             SELECT * FROM bookings
-            WHERE delivery_date = %s
+            WHERE delivery_date = ?
             """,
             (delivery_date,)
         )
@@ -436,6 +478,8 @@ def delivery():
 @app.route('/return', methods=['GET', 'POST'])
 def return_page():
 
+    db = get_db()
+    cursor = db.cursor()
     result = None
 
     if request.method == 'POST':
@@ -445,7 +489,7 @@ def return_page():
         cursor.execute(
             """
             SELECT * FROM bookings
-            WHERE return_date = %s
+            WHERE return_date = ?
             """,
             (return_date,)
         )
@@ -459,6 +503,8 @@ def return_page():
 @app.route('/all_bookings')
 def all_bookings():
 
+    db = get_db()
+    cursor = db.cursor()
     cursor.execute(
         """
         SELECT * FROM bookings
@@ -477,6 +523,8 @@ def all_bookings():
 @app.route('/edit_booking/<int:id>', methods=['GET', 'POST'])
 def edit_booking(id):
 
+    db = get_db()
+    cursor = db.cursor()
     # =========================
     # UPDATE DATA
     # =========================
@@ -494,13 +542,13 @@ def edit_booking(id):
             """
             UPDATE bookings
             SET
-                specification = %s,
-                pant_name = %s,
-                specification2 = %s,
-                size = %s,
-                delivery_date = %s,
-                return_date = %s
-            WHERE id = %s
+                specification = ?,
+                pant_name = ?,
+                specification2 = ?,
+                size = ?,
+                delivery_date = ?,
+                return_date = ?
+            WHERE id = ?
             """,
             
             (
@@ -603,7 +651,7 @@ def edit_booking(id):
     cursor.execute(
         """
         SELECT * FROM bookings
-        WHERE id = %s
+        WHERE id = ?
         """,
         (id,)
     )
@@ -618,11 +666,13 @@ def edit_booking(id):
 @app.route('/delete_booking/<int:id>')
 def delete_booking(id):
 
+    db = get_db()
+    cursor = db.cursor()
     # GET IMAGE PATH
     cursor.execute(
         """
         SELECT image_path FROM bookings
-        WHERE id = %s
+        WHERE id = ?
         """,
         (id,)
     )
@@ -644,7 +694,7 @@ def delete_booking(id):
     cursor.execute(
         """
         DELETE FROM bookings
-        WHERE id = %s
+        WHERE id = ?
         """,
         (id,)
     )
@@ -733,6 +783,8 @@ def delete_booking(id):
 @app.route('/confirm_delete/<int:id>')
 def confirm_delete(id):
 
+    db = get_db()
+    cursor = db.cursor()
     return f"""
     <!DOCTYPE html>
     <html>
