@@ -10,7 +10,7 @@ app = Flask(__name__)
 db = mysql.connector.connect(
     host="localhost",
     user="root",
-    password="Naitik@06022010",
+    password="NCR@06022010",
     database="booking_system"
 )
 
@@ -805,7 +805,7 @@ def confirm_delete(id):
 
     </body>
 
-    </html>
+    </html>s
     """
 
 
